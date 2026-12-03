@@ -970,13 +970,15 @@ def test_log_file_unicode(pytester: Pytester) -> None:
 
 
 @pytest.mark.parametrize("has_capture_manager", [True, False])
-def test_live_logging_suspends_capture(
+def test_live_logging_does_not_suspend_capture(
     has_capture_manager: bool, request: FixtureRequest
 ) -> None:
-    """Test that capture manager is suspended when we emitting messages for live logging.
+    """Test that live logging writes through the capture manager's
+    ``terminal_writes_uncaptured`` and does not suspend capturing (#13693).
 
     This tests the implementation calls instead of behavior because it is difficult/impossible to do it using
     ``pytester`` facilities because they do their own capturing.
+    ``test_live_logging_reaches_terminal_without_suspending_capture`` checks the behavior.
 
     We parametrize the test to also make sure _LiveLoggingStreamHandler works correctly if no capture manager plugin
     is installed.
@@ -988,7 +990,7 @@ def test_live_logging_suspends_capture(
     from _pytest.logging import _LiveLoggingStreamHandler
 
     class MockCaptureManager:
-        calls = []
+        calls: list[object] = []
 
         @contextlib.contextmanager
         def global_and_fixture_disabled(self):
@@ -996,7 +998,16 @@ def test_live_logging_suspends_capture(
             yield
             self.calls.append("exit disabled")
 
+        @contextlib.contextmanager
+        def terminal_writes_uncaptured(self, tw):
+            self.calls.append(("enter uncaptured", tw))
+            yield
+            self.calls.append("exit uncaptured")
+
     class DummyTerminal(io.StringIO):
+        # Stands in for TerminalReporter._tw.
+        _tw = object()
+
         def section(self, *args, **kwargs):
             pass
 
@@ -1007,16 +1018,55 @@ def test_live_logging_suspends_capture(
     handler = _LiveLoggingStreamHandler(out_file, capture_manager)
     handler.set_when("call")
 
-    logger = logging.getLogger(__name__ + ".test_live_logging_suspends_capture")
+    logger = logging.getLogger(__name__ + ".test_live_logging_does_not_suspend_capture")
     logger.addHandler(handler)
     request.addfinalizer(partial(logger.removeHandler, handler))
 
     logger.critical("some message")
     if has_capture_manager:
-        assert MockCaptureManager.calls == ["enter disabled", "exit disabled"]
+        assert MockCaptureManager.calls == [
+            ("enter uncaptured", DummyTerminal._tw),
+            "exit uncaptured",
+        ]
     else:
         assert MockCaptureManager.calls == []
     assert cast(io.StringIO, out_file).getvalue() == "\nsome message\n"
+
+
+@pytest.mark.parametrize("capture_fixture", [None, "capsys", "capfd"])
+@pytest.mark.parametrize("capture_method", ["fd", "sys", "no"])
+def test_live_logging_reaches_terminal_without_suspending_capture(
+    pytester: Pytester, capture_method: str, capture_fixture: str | None
+) -> None:
+    """Live log lines are shown on the terminal, and not captured, while
+    capturing stays active (#13693).
+
+    Run in a subprocess because in-process runs capture the terminal output
+    themselves, so a line captured by mistake would look the same as a
+    line shown on the terminal.
+    """
+    if capture_fixture is None:
+        args = ""
+        check = ""
+    else:
+        args = capture_fixture
+        check = f'assert "live-marker" not in {capture_fixture}.readouterr().out'
+    pytester.makepyfile(
+        f"""
+        import logging
+
+        def test_live({args}):
+            logging.getLogger("live").warning("live-marker")
+            {check}
+        """
+    )
+    result = pytester.runpytest_subprocess(
+        f"--capture={capture_method}", "--log-cli-level=WARNING"
+    )
+    result.stdout.fnmatch_lines(
+        ["*-- live log call --*", "WARNING *live-marker*", "*1 passed*"]
+    )
+    assert result.ret == 0
 
 
 @pytest.mark.parametrize("capture_fixture_name", ["capsys", "capfd"])

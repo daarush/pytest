@@ -31,6 +31,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from typing_extensions import Self
 
+    from _pytest._io import TerminalWriter
+
 from _pytest.config import Config
 from _pytest.config import hookimpl
 from _pytest.config.argparsing import Parser
@@ -607,6 +609,36 @@ class FDCapture(FDCaptureBase[str]):
         os.write(self.targetfd_save, data.encode("utf-8"))
 
 
+class _WriteToOriginal:
+    """A text file that writes to where an fd-level capture's target file
+    descriptor pointed before capturing started, using the capture's
+    ``writeorg()``.
+
+    Other attributes (``encoding``, ``isatty()``, ...) are taken from the file
+    whose descriptor is being captured.
+    """
+
+    def __init__(self, capture: FDCaptureBase[Any], file: TextIO) -> None:
+        self._capture = capture
+        self._file = file
+
+    def write(self, data: str) -> int:
+        # Keep ordering with anything still buffered in the file itself.
+        self._file.flush()
+        if isinstance(self._capture, FDCaptureBinary):
+            self._capture.writeorg(data.encode("utf-8"))
+        else:
+            cast(FDCapture, self._capture).writeorg(data)
+        return len(data)
+
+    def flush(self) -> None:
+        # writeorg() writes straight to the file descriptor.
+        pass
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._file, name)
+
+
 # MultiCapture
 
 
@@ -859,6 +891,54 @@ class CaptureManager:
                 self.resume_global_capture()
             if do_fixture:
                 self.resume_fixture()
+
+    def _fd_capture_of(self, file: object) -> FDCaptureBase[Any] | None:
+        """Return the outermost active fd-level capture that redirects the
+        file descriptor of ``file``, or ``None`` if there is none."""
+        try:
+            fd = file.fileno()  # type: ignore[attr-defined]
+        except (AttributeError, OSError, ValueError):
+            return None
+        fixture_capturing = (
+            self._capture_fixture._capture if self._capture_fixture else None
+        )
+        # Global capturing starts first, so its saved descriptor is the real
+        # destination; a capfd fixture inside it saved the global capture file.
+        for multicapture in (self._global_capturing, fixture_capturing):
+            if multicapture is None:
+                continue
+            for capture in (multicapture.out, multicapture.err):
+                if (
+                    isinstance(capture, FDCaptureBase)
+                    and capture.targetfd == fd
+                    and capture._state in ("started", "suspended")
+                ):
+                    return capture
+        return None
+
+    @contextlib.contextmanager
+    def terminal_writes_uncaptured(self, tw: TerminalWriter) -> Generator[None]:
+        """Context manager to make what is written through ``tw`` reach the
+        terminal while capturing stays active.
+
+        Unlike :meth:`global_and_fixture_disabled`, this does not suspend
+        capturing. Suspending is process-wide, so output that other threads
+        write in the meantime would be lost from the capture (#13693).
+
+        Only fd-level capturing needs handling here: ``sys``-level capturing
+        replaces ``sys.stdout``/``sys.stderr`` but not the file object that
+        ``tw`` already holds.
+        """
+        capture = self._fd_capture_of(tw._file)
+        if capture is None:
+            yield
+            return
+        original = tw._file
+        tw._file = _WriteToOriginal(capture, original)
+        try:
+            yield
+        finally:
+            tw._file = original
 
     @contextlib.contextmanager
     def item_capture(self, when: str, item: Item) -> Generator[None]:

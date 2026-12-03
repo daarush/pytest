@@ -919,9 +919,10 @@ class _LiveLoggingStreamHandler(logging_StreamHandler):
     """A logging StreamHandler used by the live logging feature: it will
     write a newline before the first log message in each test.
 
-    During live logging we must also explicitly disable stdout/stderr
-    capturing otherwise it will get captured and won't appear in the
-    terminal.
+    Live log output must reach the terminal even while stdout/stderr are
+    captured. Capturing is not suspended for this, as that would also let
+    output from other threads escape the capture (#13693); instead the
+    capture manager sends just these writes to the original terminal.
     """
 
     # Officially stream needs to be a IO[str], but TerminalReporter
@@ -951,9 +952,10 @@ class _LiveLoggingStreamHandler(logging_StreamHandler):
             self._test_outcome_written = False
 
     def emit(self, record: logging.LogRecord) -> None:
+        tw = getattr(self.stream, "_tw", None)
         ctx_manager = (
-            self.capture_manager.global_and_fixture_disabled()
-            if self.capture_manager
+            self.capture_manager.terminal_writes_uncaptured(tw)
+            if self.capture_manager and tw is not None
             else nullcontext()
         )
         with ctx_manager:

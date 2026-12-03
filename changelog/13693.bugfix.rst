@@ -1,0 +1,1 @@
+Live logging (``--log-cli-level``) no longer suspends output capturing while it writes a message, so output written by other threads at the same time is no longer lost from :fixture:`capsys` and :fixture:`capfd`.
