@@ -1,0 +1,1 @@
+Fixed ``RuntimeError: dictionary changed size during iteration`` when another thread creates a logger while pytest sets up log capturing.
