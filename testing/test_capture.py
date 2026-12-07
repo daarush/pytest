@@ -1032,6 +1032,59 @@ def lsof_check():
     assert len2 < len1 + 3, out2
 
 
+class TestWriteToOriginal:
+    def test_write_text_capture_flushes_before_writing(self) -> None:
+        events = []
+
+        class FakeCapture:
+            def writeorg(self, data: str) -> None:
+                events.append(("writeorg", data))
+
+        class RecordingStream(io.StringIO):
+            def flush(self) -> None:
+                events.append("flush")
+                super().flush()
+
+        stream = RecordingStream()
+        wrapper = capture._WriteToOriginal(FakeCapture(), stream)
+
+        result = wrapper.write("hello")
+
+        assert result == 5
+        assert events == ["flush", ("writeorg", "hello")]
+
+    def test_write_binary_capture_encodes_utf8(self) -> None:
+        written = []
+
+        class FakeBinaryCapture(capture.FDCaptureBinary):
+            def writeorg(self, data: bytes) -> None:
+                written.append(data)
+
+        fake_capture = FakeBinaryCapture.__new__(FakeBinaryCapture)
+        stream = io.StringIO()
+        wrapper = capture._WriteToOriginal(fake_capture, stream)
+
+        result = wrapper.write("café")
+
+        assert result == 4
+        assert written == ["café".encode()]
+
+    def test_attributes_are_delegated_to_original_file(self) -> None:
+        class RecordingStream(io.StringIO):
+            @property
+            def encoding(self) -> str:
+                return "utf-8"
+
+            def isatty(self) -> bool:
+                return True
+
+        stream = RecordingStream()
+        wrapper = capture._WriteToOriginal(object(), stream)
+
+        assert wrapper.encoding == "utf-8"
+        assert wrapper.isatty() is True
+
+
 class TestFDCapture:
     def test_simple(self, tmpfile: BinaryIO) -> None:
         fd = tmpfile.fileno()
