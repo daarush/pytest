@@ -1125,6 +1125,86 @@ def test_live_logging_does_not_lose_output_written_by_other_threads(
     )
 
 
+def test_live_logging_preserves_other_thread_output_with_fd_routing(
+    pytester: Pytester,
+) -> None:
+    """Exercise the _WriteToOriginal path while another thread writes (#13693)."""
+    pytester.makepyfile(
+        test_live_routing="""
+        import logging
+        import sys
+        import threading
+
+        from _pytest._io import TerminalWriter
+        from _pytest.capture import _WriteToOriginal
+        from _pytest.logging import _LiveLoggingStreamHandler
+
+        def test_live_logging_with_fd_routing(capfd, request):
+            capture_manager = request.config.pluginmanager.getplugin(
+                "capturemanager"
+            )
+            paused = threading.Event()
+            resume = threading.Event()
+
+            class PausingFile:
+                def __init__(self, wrapped):
+                    self.wrapped = wrapped
+
+                def __getattr__(self, name):
+                    return getattr(self.wrapped, name)
+
+                def write(self, data):
+                    return self.wrapped.write(data)
+
+                def flush(self):
+                    if not paused.is_set():
+                        paused.set()
+                        assert resume.wait(timeout=10)
+                    self.wrapped.flush()
+
+            pausing_file = PausingFile(sys.__stdout__)
+            tw = TerminalWriter(file=pausing_file)
+
+            class Terminal:
+                _tw = tw
+
+                def write(self, content):
+                    self._tw.write(content)
+
+            handler = _LiveLoggingStreamHandler(
+                Terminal(), capture_manager
+            )
+            record = logging.LogRecord(
+                "test", logging.WARNING, __file__, 0,
+                "live-marker", None, None
+            )
+
+            thread = threading.Thread(target=handler.emit, args=(record,))
+            thread.start()
+
+            try:
+                assert paused.wait(timeout=10), (
+                    "live logging did not reach the underlying flush"
+                )
+                assert isinstance(tw._file, _WriteToOriginal)
+
+                sys.stderr.write("other-thread-marker\\n")
+                sys.stderr.flush()
+            finally:
+                resume.set()
+                thread.join(timeout=10)
+
+            assert not thread.is_alive(), "live logging thread did not finish"
+            assert "other-thread-marker\\n" in capfd.readouterr().err
+
+        """
+    )
+
+    result = pytester.runpytest_subprocess("--capture=fd")
+    result.stdout.fnmatch_lines(["*live-marker*", "*1 passed*"])
+    assert result.ret == 0
+
+
 def test_collection_live_logging(pytester: Pytester) -> None:
     pytester.makepyfile(
         """
