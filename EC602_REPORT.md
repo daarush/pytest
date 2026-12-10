@@ -59,6 +59,21 @@ We chose choice one.
 
 3. *"Catch the Error and Retry"* - This hides the problem rather than fixing it, and a retry could fail again for the same reason.
 
+## Additional Testing and Validation
+
+As part of validating the implementation and our additional test coverage, we ran the relevant pytest regression suites covering logging reporting, logging fixtures, and output capture.
+
+The logging reporting test file passed all 69 tests. The broader combined test run produced the following results:
+- 236 passed
+- 1 skipped
+- 1 xfailed
+
+We also ran Ruff checks on the modified test files to verify code quality and formatting. All checks passed.
+
+These results provided additional confidence that the new tests worked alongside the existing logging and capture tests without introducing regressions in the areas covered by the test run.
+
+The additional tests were developed on a separate contribution branch, keeping the work isolated for review before integration.
+
 ## AI Logs & AI Tool Mistakes (and How We Found Out)
 
 - Claude assisted with writing the regression tests, fix, changelogs, and double checking the codebase for any bugs or major errors. However, we, as a team, independently validated the tests and fix. We also chose not to copy upstream's PR (mentioned above), and instead implemented our own solution.
