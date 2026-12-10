@@ -71,4 +71,4 @@ We chose choice one.
 
 **AJ** - Worked on the #13693 fix, including coding, testing, and summarizing the fix so that wider team (and others) could understand it. Also tested the team's #15237 fix and the #15237 fix adopted by the main branch. Confirmed the #13693 fix worked with both.
 
-**Anshu** -
+**Anshu** - Worked on more rigorous testing to confirm our fixes worked. These fixes were independent of the existing pytest fixes, confirming our fixes were not just made for the specific tests.
