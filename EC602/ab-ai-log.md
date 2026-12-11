@@ -2,9 +2,9 @@
 
 ## AI Tool Used
 
-I used ChatGPT, powered by OpenAI's GPT-6 model, as a research, technical guidance, debugging, and documentation assistant throughout my individual contribution to the EC602 pytest project.
+I used ChatGPT, powered by the GPT-6 model for research, technical guidance, debugging, and documentation assistant throughout my individual contribution to the EC602 pytest project.
 
-My interactions with the AI were primarily conversational and iterative. Rather than asking it to generate an entire solution, I used it to understand unfamiliar parts of the pytest codebase, investigate concurrency behavior, reason about implementation details, develop additional test cases, troubleshoot errors, and validate my understanding of the project's technical decisions.
+My interactions with the AI were primarily conversational and iterative. Rather than asking it to generate solutions, I used it to understand unfamiliar parts of the pytest codebase, investigate concurrency behavior, reason about implementation details, develop additional test cases, troubleshoot errors, and validate my understanding of the project's technical decisions.
 
 I estimate that approximately 70% of the effort was my own work and 30% involved AI assistance. This is a qualitative estimate rather than a measured division. I remained responsible for inspecting the repository, carrying out experiments, modifying and running tests, evaluating results, and deciding which findings were technically justified.
 
